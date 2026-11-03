@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 import test_importer
 from test_importer import FakeAPI, NOW, event
-from spotify_import.api import LastFM, TransportError
+from spotify_import.api import APIError, LastFM, TransportError
 from spotify_import.cli import main, run
 from spotify_import.db import Store
 from spotify_import.engine import assign, budget, select, submit
@@ -113,6 +113,38 @@ class WorkflowTest(test_importer.ImporterTest):
         ):
             run(self.store, api, cfg, args)
         self.assertEqual(self.store.get("consecutive_failures"), 0)
+
+    def test_history_read_refused_as_unauthenticated_is_retried(self):
+        self.seed()
+        self.full_snapshot()
+        api = FakeAPI()
+        refusals = iter([APIError(4), APIError(4)])
+        read = api.history
+
+        def flaky(*a):
+            error = next(refusals, None)
+            if error:
+                raise error
+            return read(*a)
+
+        api.history = flaky
+        clock = self.scheduler(api)
+        self.assertGreaterEqual(clock.slept, 60)
+        self.assertEqual([r["status"] for r in self.rows()].count("confirmed"), 2)
+        self.assertEqual(self.store.get("read_auth_failures"), 0)
+
+    def test_history_read_refused_every_time_stops(self):
+        self.seed()
+        self.full_snapshot()
+        api = FakeAPI()
+
+        def refused(*a):
+            raise APIError(4)
+
+        api.history = refused
+        with self.assertRaises(APIError):
+            self.scheduler(api)
+        self.assertEqual(api.calls, 0)
 
     def test_startup_outage_recovers_without_writes_until_authenticated(self):
         self.seed()

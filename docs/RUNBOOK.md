@@ -23,6 +23,7 @@ Read-only at any time, even while the worker runs: `si status`. Every other comm
 
 Use `serve` for unattended operation. It runs the continuous import and:
 - waits out temporary Last.fm failures (codes 8/11/16/29, network errors) instead of exiting;
+- retries a history read refused with code 4 (authentication failed) up to 5 times in a row, since Last.fm has returned it once for a valid session key; a scrobble request refused with code 4 still halts at once;
 - checks every batch, re-checks missing scrobbles hourly and requeues them after an hour, at most twice per play;
 - sends a Telegram summary daily at `report_hour` (account timezone), plus alerts;
 - **halts** on anything that needs a human (a pattern of drops, timestamp refusals, auth or config problems). A halt is stored in the database, so restarts send nothing until `resume`.

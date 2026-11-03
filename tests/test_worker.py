@@ -295,6 +295,29 @@ class WorkerTest(test_importer.ImporterTest):
         self.assertIsNone(self.store.get("halted"))
         self.assertEqual(len(self.store.get("halt_history")), 1)
 
+    def test_halt_records_when_it_happened(self):
+        self.seed()
+        ticks = iter(range(NOW, NOW + 10**6, 1000))
+
+        def failing(*a, **k):
+            raise ValueError("stop")
+
+        sleep, _ = sleeper(2)
+        args = SimpleNamespace(approve_plan=None, approve_continuous=self.cfg.account)
+        with self.assertRaises(Stop), redirect_stdout(StringIO()):
+            serve(
+                self.store,
+                FakeAPI(),
+                self.cfg,
+                args,
+                self.notifier,
+                failing,
+                sleep=sleep,
+                clock=lambda: next(ticks),
+            )
+        # Taken after run() gave up, not when it started (which can be days earlier).
+        self.assertGreater(self.store.get("halted")["at"], NOW + 1000)
+
     def test_transient_errors_wait_instead_of_halting(self):
         from spotify_import.api import APIError, TransportError
 

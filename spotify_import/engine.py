@@ -396,6 +396,26 @@ def load_plan(store, cfg, plan, now):
     return rows
 
 
+# Failures Last.fm describes as temporary; continuous mode waits them out.
+TRANSIENT = (8, 11, 16, 29)
+# Last.fm once refused an hourly history read with error 4 (authentication
+# failed) and accepted the same session key later, so reads retry it a few
+# times. A scrobble request refused with it still stops at once.
+READ_AUTH_RETRIES = 5
+
+
+def temporary_read_error(store, error):
+    """Whether a failed read may be retried after a backoff."""
+    if not isinstance(error, APIError) or error.code in TRANSIENT:
+        return True
+    if error.code != 4:
+        return False
+    tries = store.get("read_auth_failures", 0) + 1
+    with store.conn:
+        store.set("read_auth_failures", tries)
+    return tries <= READ_AUTH_RETRIES
+
+
 def backoff(store, now, floor=0):
     failures = store.get("consecutive_failures", 0) + 1
     delay = min(21600, 60 * 2 ** min(failures - 1, 9))

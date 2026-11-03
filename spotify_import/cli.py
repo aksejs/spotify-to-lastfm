@@ -25,6 +25,7 @@ from .engine import (
     select,
     status,
     submit,
+    temporary_read_error,
 )
 from .history import gaps, overlaps, resend, sync, verify
 from .prepare import prepare, reclassify
@@ -313,9 +314,7 @@ def run(store, api, cfg, args, tick=None):
             api.check_account(cfg.account)
             break
         except (TransportError, APIError) as error:
-            if not continuous or (
-                isinstance(error, APIError) and error.code not in (8, 11, 16, 29)
-            ):
+            if not continuous or not temporary_read_error(store, error):
                 raise
             with store.conn:
                 backoff(store, now, getattr(error, "retry_after", 0))
@@ -342,9 +341,7 @@ def run(store, api, cfg, args, tick=None):
         try:
             check_sent(store, api, cfg, continuous, now)
         except (TransportError, APIError) as error:
-            if not continuous or (
-                isinstance(error, APIError) and error.code not in (8, 11, 16, 29)
-            ):
+            if not continuous or not temporary_read_error(store, error):
                 raise
             with store.conn:
                 backoff(store, now, getattr(error, "retry_after", 0))
@@ -358,7 +355,7 @@ def run(store, api, cfg, args, tick=None):
                 if result["uncertain_remaining"]:
                     print("Unresolved uncertain events remain quarantined.", flush=True)
             except (TransportError, APIError) as error:
-                if isinstance(error, APIError) and error.code not in (8, 11, 16, 29):
+                if not temporary_read_error(store, error):
                     raise
                 with store.conn:
                     backoff(store, now, getattr(error, "retry_after", 0))
@@ -379,7 +376,7 @@ def run(store, api, cfg, args, tick=None):
         try:
             refresh_for_write(store, api, cfg, rows, now)
         except (TransportError, APIError) as error:
-            if isinstance(error, APIError) and error.code not in (8, 11, 16, 29):
+            if not temporary_read_error(store, error):
                 raise
             with store.conn:
                 backoff(store, now, getattr(error, "retry_after", 0))
@@ -389,9 +386,10 @@ def run(store, api, cfg, args, tick=None):
             continue
         # A successful read ends a run of failures; scattered transient errors
         # over several days must not add up to hours-long pauses.
-        if store.get("consecutive_failures"):
+        if store.get("consecutive_failures") or store.get("read_auth_failures"):
             with store.conn:
                 store.set("consecutive_failures", 0)
+                store.set("read_auth_failures", 0)
         capacity = budget(store, cfg, now)["remaining_daily_budget"]
         if not capacity:
             if not continuous or once:

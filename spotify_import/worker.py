@@ -12,11 +12,9 @@ from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo
 
 from .api import APIError, TransportError
-from .engine import DAY, backoff, budget, status
+from .engine import DAY, TRANSIENT, backoff, budget, status, temporary_read_error
 from .history import resend
 
-# Failures Last.fm describes as temporary; the worker waits them out.
-TRANSIENT = (8, 11, 16, 29)
 # Automatic resends per event before it is left for a human.
 MAX_AUTO_RESENDS = 2
 MISSING_MIN_AGE = 3600
@@ -262,7 +260,7 @@ def tick(store, api, cfg, notifier, now):
     except TransportError:
         return
     except APIError as error:
-        if error.code not in TRANSIENT:
+        if not temporary_read_error(store, error):
             raise
         return
     with store.conn:
@@ -316,10 +314,10 @@ def serve(store, api, cfg, args, notifier, run, sleep=time.sleep, clock=time.tim
                     backoff(store, now, error.retry_after)
                 sleep(60)
                 continue
-            halt(store, notifier, f"Last.fm API error {error.code}", now)
+            halt(store, notifier, f"Last.fm API error {error.code}", int(clock()))
             continue
         except ValueError as error:
-            halt(store, notifier, str(error), now)
+            halt(store, notifier, str(error), int(clock()))
             continue
         # run() returns only when nothing is left to send.
         if store.rows("SELECT 1 FROM events WHERE status IN ('pending','uncertain')"):
@@ -328,7 +326,7 @@ def serve(store, api, cfg, args, notifier, run, sleep=time.sleep, clock=time.tim
                 notifier,
                 "Очередь пуста для автоматического режима, но остались неясные или "
                 "заблокированные записи",
-                now,
+                int(clock()),
             )
             continue
         with store.conn:
