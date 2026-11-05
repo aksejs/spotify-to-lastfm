@@ -187,6 +187,51 @@ class ImporterTest(unittest.TestCase):
             "радикальные танцы",
         )
 
+    def test_reclassify_renames_scrobbles_lastfm_ignored(self):
+        wav = dict(
+            master_metadata_track_name="demo.wav", spotify_track_uri="spotify:track:W"
+        )
+        self.seed([event(), event(**wav)])
+        submit(self.store, FakeAPI([1, 1]), self.cfg, self.assigned(), NOW)
+        rows = {r["track"]: r for r in self.rows()}
+        refused = rows["demo.wav"]
+        self.assertEqual(refused["status"], "rejected")
+        self.cfg = replace(
+            self.cfg,
+            overrides=[{"spotify_track_id": "W", "track": "demo"}],
+        )
+        reclassify(self.store, self.cfg)
+        by_id = {r["id"]: r for r in self.rows()}
+        renamed = by_id.pop(refused["id"])
+        # A refusal the override does not touch stays refused.
+        self.assertEqual([r["status"] for r in by_id.values()], ["rejected"])
+        self.assertEqual((renamed["track"], renamed["status"]), ("demo", "pending"))
+        self.assertIsNone(renamed["assigned_ts"])
+        self.assertEqual(renamed["attempts"], 1)
+        note = self.store.rows(
+            "SELECT note FROM decisions WHERE event_id=? AND action='rename'",
+            (refused["id"],),
+        )
+        self.assertEqual(json.loads(note[0]["note"])["old"]["track"], "demo.wav")
+
+    def test_reclassify_keeps_refusals_it_cannot_rename_safely(self):
+        wav = dict(
+            master_metadata_track_name="demo.wav", spotify_track_uri="spotify:track:W"
+        )
+        self.seed([event(), event(**wav)])
+        submit(self.store, FakeAPI(error=APIError(6)), self.cfg, self.assigned(), NOW)
+        self.cfg = replace(
+            self.cfg,
+            overrides=[{"spotify_track_id": "W", "track": "demo"}],
+        )
+        reclassify(self.store, self.cfg)
+        # Only Last.fm's per-scrobble "ignored" answer proves nothing was stored.
+        self.assertEqual([r["status"] for r in self.rows()], ["rejected"] * 2)
+        self.assertEqual(
+            sorted(r["track"] for r in self.rows()),
+            ["demo.wav", "Радикальные Танцы"],
+        )
+
     def test_success_and_singleton(self):
         self.seed([event()])
         submit(self.store, FakeAPI(), self.cfg, self.assigned(), NOW)

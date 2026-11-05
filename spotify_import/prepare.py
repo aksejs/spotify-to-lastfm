@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -179,8 +180,48 @@ def reclassify(store, cfg):
                     row["id"],
                 ),
             )
+        renamed = _rename_ignored(store, cfg)
         store.set("preparation_policy", cfg.preparation_policy())
         store.conn.execute("DELETE FROM plans")
     # Reclassification clears overlap markers; restore them from the local snapshot.
     overlaps(store)
-    return len(rows)
+    return len(rows) + renamed
+
+
+def _rename_ignored(store, cfg):
+    """Requeue scrobbles Last.fm ignored, when an override now renames them.
+
+    An ignored scrobble was never stored, so sending it under the new name cannot
+    duplicate it. Any other refusal, or any attempt that might have been
+    accepted, keeps the submitted metadata.
+    """
+    rows = store.rows("""SELECT e.*,s.name FROM events e JOIN sources s ON s.hash=e.source_hash
+        WHERE e.status='rejected' AND e.eligible=1 AND e.attempts>0
+        AND NOT EXISTS (SELECT 1 FROM attempts a WHERE a.event_id=e.id
+            AND (a.outcome!='rejected' OR a.response NOT LIKE '%"ignoredMessage"%'))""")
+    renamed = 0
+    for row in rows:
+        _, _, _, meta, reasons = parse_event(
+            json.loads(row["raw_json"]),
+            cfg,
+            row["name"].startswith("Streaming_History_Video_"),
+        )
+        old = {k: row[k] for k in ("artist", "track", "album")}
+        if reasons or meta == old:
+            continue
+        store.conn.execute(
+            """UPDATE events SET artist=?,track=?,album=?,status='pending',
+            assigned_ts=NULL,response=NULL,overlap=NULL WHERE id=?""",
+            (meta["artist"], meta["track"], meta["album"], row["id"]),
+        )
+        store.conn.execute(
+            "INSERT INTO decisions(event_id,time,action,note) VALUES (?,?,?,?)",
+            (
+                row["id"],
+                int(time.time()),
+                "rename",
+                json.dumps({"old": old, "new": meta}, ensure_ascii=False),
+            ),
+        )
+        renamed += 1
+    return renamed

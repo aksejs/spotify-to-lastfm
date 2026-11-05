@@ -87,9 +87,9 @@ It runs in the foreground, sleeps when the budget is exhausted, and periodically
 
 Pause the worker before exporting or backing up. Use `backup`, which uses SQLite's backup API; do not copy only a live database file while omitting its WAL. Restore to a separate path and inspect using `--db`. **A stale backup can forget submissions made after the backup:** do not resume it until later attempt records and account history have been reconciled. Restoring files alone cannot make forgotten submissions safe to replay.
 
-`resolve EVENT_ID confirm|keep|exclude|retry --note EVIDENCE` records manual decisions. `retry` additionally requires `--accept-duplicate-risk`. Absence from history is not proof that an uncertain request failed. `reset-timestamp EVENT_ID --note EVIDENCE` is restricted to conclusively unaccepted events. `reclassify` applies changed filtering/overrides only to never-attempted events and invalidates existing plans; submitted metadata remains immutable.
+`resolve EVENT_ID confirm|keep|exclude|retry --note EVIDENCE` records manual decisions. `retry` additionally requires `--accept-duplicate-risk`. Absence from history is not proof that an uncertain request failed. `reset-timestamp EVENT_ID --note EVIDENCE` is restricted to conclusively unaccepted events. `reclassify` applies changed filtering/overrides to never-attempted events, renames and requeues scrobbles Last.fm ignored when an override now changes them, and invalidates existing plans; metadata of anything that may have been stored remains immutable.
 
-Remaining work includes full-scale history/recovery validation and a rejection-repair workflow for already-submitted metadata. Keep unresolved events and their audit records until reviewed.
+Remaining work includes full-scale history/recovery validation. Keep unresolved events and their audit records until reviewed.
 
 ## Tests
 

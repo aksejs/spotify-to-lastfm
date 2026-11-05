@@ -76,7 +76,7 @@ Last.fm sometimes accepts a scrobble (code 0, counted as accepted) and still doe
 
 `si export-audit audit/events.csv` and filter `status=rejected` with `attempts>0`. `response` holds Last.fm's ignored code/message:
 
-- Code 1/2 (artist/track ignored by Last.fm's filters): submitted metadata is immutable, so retrying the same event gets the same answer. Add an `overrides` entry keyed by `spotify_track_id` and run `si reclassify`. That fixes later, never-attempted plays of the same track only. Already-rejected events stay recorded as rejected; repairing them is not supported yet. Find bad metadata *before* it is sent by reading the dry-run preview.
+- Code 1/2 (artist/track ignored by Last.fm's filters): submitted metadata is immutable, so retrying the same event gets the same answer. Add an `overrides` entry keyed by `spotify_track_id` and run `si reclassify`. That renames never-attempted plays of the track, and requeues plays Last.fm already ignored under the old name (an ignored scrobble was never stored, so this cannot duplicate it); each rename is recorded as a `rename` decision with the old and new metadata. Events refused any other way, or with any attempt that may have been accepted, keep their submitted metadata. Example: Last.fm ignores track names that look like files (`demo.wav`). Find bad metadata *before* it is sent by reading the dry-run preview.
 - Code 3/4 (timestamp too old/new): the assignment expired. Use `si reset-timestamp EVENT_ID --note "..."` (allowed only for conclusively unaccepted events).
 - Code 5 (daily limit): no action; the worker cools down for 24 h.
 
