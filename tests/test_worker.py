@@ -330,6 +330,20 @@ class WorkerTest(test_importer.ImporterTest):
         self.serve_with(flaky, limit=2)
         self.assertIsNone(self.store.get("halted"))
 
+    def test_pro_required_halt_says_what_to_do(self):
+        from spotify_import.api import APIError
+
+        self.seed()
+
+        def refused(*a, **k):
+            raise APIError(33)
+
+        self.serve_with(refused, limit=1)
+        reason = self.store.get("halted")["reason"]
+        self.assertIn("error 33", reason)
+        self.assertIn("Last.fm Pro", reason)
+        self.assertTrue(any("Last.fm Pro" in m for m in self.notifier.messages))
+
     def test_finished_queue_reports_once_and_idles(self):
         self.seed([])  # Nothing to send.
         calls = []

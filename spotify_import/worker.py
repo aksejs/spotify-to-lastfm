@@ -73,6 +73,21 @@ class Notifier:
         return [{"chat_id": k, "name": v} for k, v in found.items()]
 
 
+# Since 2026-12-01 Last.fm answers API reads with error 33 (HTTP 403) unless
+# the owner of the API key has an active Pro subscription.
+PRO_REQUIRED = 33
+
+
+def api_error_reason(error):
+    reason = f"Last.fm API error {error.code}"
+    if error.code == PRO_REQUIRED:
+        reason += (
+            " — нужен Last.fm Pro: владелец API-ключа должен иметь активную"
+            " подписку Pro, без неё Last.fm не отдаёт историю"
+        )
+    return reason
+
+
 def halt(store, notifier, reason, now):
     with store.conn:
         store.set("halted", {"reason": reason, "at": now})
@@ -314,7 +329,7 @@ def serve(store, api, cfg, args, notifier, run, sleep=time.sleep, clock=time.tim
                     backoff(store, now, error.retry_after)
                 sleep(60)
                 continue
-            halt(store, notifier, f"Last.fm API error {error.code}", int(clock()))
+            halt(store, notifier, api_error_reason(error), int(clock()))
             continue
         except ValueError as error:
             halt(store, notifier, str(error), int(clock()))
